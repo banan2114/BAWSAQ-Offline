@@ -28,6 +28,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
 using GTA;
 using GTA.Native;
@@ -247,12 +248,29 @@ namespace BawsaqE2aThreadProbe
 
         private static void WriteGlobalInt(int flatAddress, int value)
         {
-            GlobalVariable.Get(flatAddress).Write<int>(value);
+            IntPtr address = GlobalVariable.Get(flatAddress).MemoryAddress;
+            if (address == IntPtr.Zero)
+            {
+                throw new InvalidOperationException("GlobalVariable.Get returned a null address for slot " +
+                    flatAddress.ToString(CultureInfo.InvariantCulture));
+            }
+
+            // RAGE scrValue is an 8-byte slot; store the int32 payload directly.
+            Marshal.WriteInt64(address, (long)value);
         }
 
         private static void WriteGlobalFloat(int flatAddress, float value)
         {
-            GlobalVariable.Get(flatAddress).Write<float>(value);
+            IntPtr address = GlobalVariable.Get(flatAddress).MemoryAddress;
+            if (address == IntPtr.Zero)
+            {
+                throw new InvalidOperationException("GlobalVariable.Get returned a null address for slot " +
+                    flatAddress.ToString(CultureInfo.InvariantCulture));
+            }
+
+            // Preserve the exact IEEE-754 float32 payload in the low dword of scrValue.
+            int bits = BitConverter.ToInt32(BitConverter.GetBytes(value), 0);
+            Marshal.WriteInt64(address, (long)(uint)bits);
         }
 
         private static bool IsValidPositivePrice(float value)
@@ -747,7 +765,6 @@ namespace BawsaqE2aThreadProbe
                 }
                 return;
             }
-
             _state = InitState.Executing;
             WriteLine("BEGIN(" + trigger + "): preconditions passed (G65064=0, 39 BAWSAQ, 41 LCN)");
 
