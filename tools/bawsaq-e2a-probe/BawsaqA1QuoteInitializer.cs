@@ -765,6 +765,7 @@ namespace BawsaqE2aThreadProbe
                 }
                 return;
             }
+
             _state = InitState.Executing;
             WriteLine("BEGIN(" + trigger + "): preconditions passed (G65064=0, 39 BAWSAQ, 41 LCN)");
 
