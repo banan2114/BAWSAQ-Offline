@@ -31,7 +31,7 @@ if not exist "dist" mkdir dist
   /r:System.dll ^
   /r:System.Core.dll ^
   /r:System.Windows.Forms.dll ^
-  BawsaqE2aThreadProbe.cs Properties\AssemblyInfo.cs
+  BawsaqE2aThreadProbe.cs BawsaqA1QuoteInitializer.cs Properties\AssemblyInfo.cs
 
 if errorlevel 1 (
   echo [ERROR] build failed
