@@ -37,7 +37,7 @@ namespace BawsaqE2aThreadProbe
 {
     public class BawsaqA1QuoteInitializer : Script
     {
-        public const string ComponentVersion = "1.0.0";
+        public const string ComponentVersion = "1.0.1";
 
         private const int HashStockController = unchecked((int)0xC9833B07);
         private const int GlobalCatalogBase = 57379;
@@ -283,6 +283,23 @@ namespace BawsaqE2aThreadProbe
             return !float.IsNaN(a) && !float.IsNaN(b) && Math.Abs(a - b) <= FloatTolerance;
         }
 
+        private static bool ExactOrApproxFloatEqual(float a, float b)
+        {
+            int bitsA = BitConverter.ToInt32(BitConverter.GetBytes(a), 0);
+            int bitsB = BitConverter.ToInt32(BitConverter.GetBytes(b), 0);
+            if (bitsA == bitsB)
+            {
+                return true;
+            }
+            if (float.IsNaN(a) && float.IsNaN(b))
+            {
+                return true;
+            }
+            return !float.IsNaN(a) && !float.IsNaN(b) &&
+                   !float.IsInfinity(a) && !float.IsInfinity(b) &&
+                   Math.Abs(a - b) <= FloatTolerance;
+        }
+
         private static float ExpectedA1Price(int localIndex)
         {
             return BasePrice + localIndex * PriceStep;
@@ -503,18 +520,29 @@ namespace BawsaqE2aThreadProbe
                 " G80362=" + ReadGlobalInt(GlobalUnknown80362).ToString(CultureInfo.InvariantCulture));
         }
 
-        private bool VerifySingleBawsaqRecord(int i, RecordSnapshot baseline, float expectedPrice, out string error)
+        private static bool VerifyBawsaqIdentityMatchesSnapshot(RecordSnapshot orig, out string error)
         {
             error = null;
-            int ex = ReadGlobalInt(FlatField(i, FieldExchange));
-            int localIdx = ReadGlobalInt(FlatField(i, FieldLocalIndex));
-            string nKey = ReadGlobalString(FlatField(i, FieldName));
-            string tKey = ReadGlobalString(FlatField(i, FieldTicker));
-            if (ex != 1 || localIdx != baseline.LocalIndex ||
-                !string.Equals(nKey, baseline.NameKey, StringComparison.Ordinal) ||
-                !string.Equals(tKey, baseline.TickerKey, StringComparison.Ordinal))
+            int ex = ReadGlobalInt(FlatField(orig.Index, FieldExchange));
+            int localIdx = ReadGlobalInt(FlatField(orig.Index, FieldLocalIndex));
+            string nKey = ReadGlobalString(FlatField(orig.Index, FieldName));
+            string tKey = ReadGlobalString(FlatField(orig.Index, FieldTicker));
+            if (ex != 1 || localIdx != orig.LocalIndex ||
+                !string.Equals(nKey, orig.NameKey, StringComparison.Ordinal) ||
+                !string.Equals(tKey, orig.TickerKey, StringComparison.Ordinal))
             {
-                error = "Identity field mismatch at i=" + i.ToString(CultureInfo.InvariantCulture);
+                error = string.Format(CultureInfo.InvariantCulture,
+                    "Identity mismatch at i={0}: expected(f8=1,f35={1},f0={2},f4={3}) got(f8={4},f35={5},f0={6},f4={7})",
+                    orig.Index, orig.LocalIndex, orig.NameKey, orig.TickerKey, ex, localIdx, nKey, tKey);
+                return false;
+            }
+            return true;
+        }
+
+        private bool VerifySingleBawsaqRecord(int i, RecordSnapshot baseline, float expectedPrice, out string error)
+        {
+            if (!VerifyBawsaqIdentityMatchesSnapshot(baseline, out error))
+            {
                 return false;
             }
 
@@ -549,6 +577,49 @@ namespace BawsaqE2aThreadProbe
                 if (!IsValidNonNegativeFinite(hj) || !ApproxEqual(hj, 0.0f))
                 {
                     error = "History slot .f_14[" + j.ToString(CultureInfo.InvariantCulture) + "] != 0 at i=" + i.ToString(CultureInfo.InvariantCulture);
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private static bool VerifyRestoredBawsaqRecord(RecordSnapshot orig, out string error)
+        {
+            if (!VerifyBawsaqIdentityMatchesSnapshot(orig, out error))
+            {
+                return false;
+            }
+
+            int i = orig.Index;
+            float p = ReadGlobalFloat(FlatField(i, FieldPrice));
+            float hi = ReadGlobalFloat(FlatField(i, FieldHigh));
+            float lo = ReadGlobalFloat(FlatField(i, FieldLow));
+            float ch = ReadGlobalFloat(FlatField(i, FieldChange));
+            float pct = ReadGlobalFloat(FlatField(i, FieldPctChange));
+            int head = ReadGlobalInt(FlatField(i, FieldHistHead));
+
+            if (!ExactOrApproxFloatEqual(p, orig.Price) ||
+                !ExactOrApproxFloatEqual(hi, orig.High) ||
+                !ExactOrApproxFloatEqual(lo, orig.Low) ||
+                !ExactOrApproxFloatEqual(ch, orig.Change) ||
+                !ExactOrApproxFloatEqual(pct, orig.PctChange) ||
+                head != orig.HistHead)
+            {
+                error = string.Format(CultureInfo.InvariantCulture,
+                    "Restored scalar mismatch at i={0}: expected(f9={1},f31={2},f32={3},f33={4},f34={5},f13={6}) got(f9={7},f31={8},f32={9},f33={10},f34={11},f13={12})",
+                    i, orig.Price, orig.High, orig.Low, orig.Change, orig.PctChange, orig.HistHead,
+                    p, hi, lo, ch, pct, head);
+                return false;
+            }
+
+            for (int j = 0; j < HistoryLength; j++)
+            {
+                float hj = ReadGlobalFloat(FlatHistoryItem(i, j));
+                if (!ExactOrApproxFloatEqual(hj, orig.Hist[j]))
+                {
+                    error = string.Format(CultureInfo.InvariantCulture,
+                        "Restored .f_14[{0}] mismatch at i={1}: expected={2} got={3}",
+                        j, i, orig.Hist[j], hj);
                     return false;
                 }
             }
@@ -638,6 +709,23 @@ namespace BawsaqE2aThreadProbe
             return true;
         }
 
+        private void HandlePostWriteFailure(string trigger, string reason, int writtenCount)
+        {
+            WriteLine("POST_WRITE_FAILURE(" + trigger + ") after " +
+                writtenCount.ToString(CultureInfo.InvariantCulture) + " record(s): " + reason +
+                " -> starting automatic rollback from pre-write snapshot");
+            bool rbOk = RollbackToPreWriteSnapshot("AUTO_ROLLBACK(" + trigger + ")");
+            _state = InitState.Error;
+            if (rbOk)
+            {
+                WriteLine("AUTO_ROLLBACK_OK(" + trigger + "): pre-write RAM state verified restored for all 39 BAWSAQ records; auto-init halted in Error state");
+            }
+            else
+            {
+                WriteLine("CRITICAL_WARNING(" + trigger + "): PARTIAL_INITIALIZATION_STATE — automatic rollback failed or could not verify all 39 records! DO NOT SAVE GAME and restart GTA5_Enhanced.exe!");
+            }
+        }
+
         private void ExecuteInitialization(string trigger)
         {
             List<int> bawsaqIndices;
@@ -663,91 +751,144 @@ namespace BawsaqE2aThreadProbe
             _state = InitState.Executing;
             WriteLine("BEGIN(" + trigger + "): preconditions passed (G65064=0, 39 BAWSAQ, 41 LCN)");
 
-            if (!_hasPreWriteSnapshot)
+            List<RecordSnapshot> runStartLcn;
+            try
             {
-                CapturePreWriteSnapshots(bawsaqIndices, lcnIndices);
+                if (!_hasPreWriteSnapshot)
+                {
+                    CapturePreWriteSnapshots(bawsaqIndices, lcnIndices);
+                }
+                runStartLcn = CaptureLcnList(lcnIndices);
             }
-            List<RecordSnapshot> runStartLcn = CaptureLcnList(lcnIndices);
-
-            int writtenCount = 0;
-            for (int k = 0; k < bawsaqIndices.Count; k++)
-            {
-                int i = bawsaqIndices[k];
-                RecordSnapshot snap = _preWriteBawsaq[k];
-
-                // Guard before every single record write
-                if (ReadGlobalInt(FlatField(i, FieldExchange)) != 1)
-                {
-                    _state = InitState.Error;
-                    WriteLine("ABORT_WRITE: .f_8 != 1 at i=" + i.ToString(CultureInfo.InvariantCulture) + " after " + writtenCount.ToString(CultureInfo.InvariantCulture) + " records");
-                    return;
-                }
-
-                int localIdx = ReadGlobalInt(FlatField(i, FieldLocalIndex));
-                if (localIdx < 0 || localIdx >= ExpectedBawsaqCount || localIdx != snap.LocalIndex)
-                {
-                    _state = InitState.Error;
-                    WriteLine("ABORT_WRITE: invalid .f_35 at i=" + i.ToString(CultureInfo.InvariantCulture));
-                    return;
-                }
-
-                float price = ExpectedA1Price(localIdx);
-                if (!IsValidPositivePrice(price))
-                {
-                    _state = InitState.Error;
-                    WriteLine("ABORT_WRITE: invalid computed price at i=" + i.ToString(CultureInfo.InvariantCulture));
-                    return;
-                }
-
-                WriteGlobalFloat(FlatField(i, FieldPrice), price);
-                WriteGlobalFloat(FlatField(i, FieldHigh), price);
-                WriteGlobalFloat(FlatField(i, FieldLow), price);
-                WriteGlobalFloat(FlatField(i, FieldChange), 0.0f);
-                WriteGlobalFloat(FlatField(i, FieldPctChange), 0.0f);
-                WriteGlobalInt(FlatField(i, FieldHistHead), 0);
-                WriteGlobalFloat(FlatHistoryItem(i, 0), price);
-                for (int j = 1; j < HistoryLength; j++)
-                {
-                    WriteGlobalFloat(FlatHistoryItem(i, j), 0.0f);
-                }
-                writtenCount++;
-
-                // Immediate per-record read-back check: stop immediately if verification fails
-                string rbErr;
-                if (!VerifySingleBawsaqRecord(i, snap, price, out rbErr))
-                {
-                    _state = InitState.Error;
-                    WriteLine("ABORT_READBACK after record #" + writtenCount.ToString(CultureInfo.InvariantCulture) + ": " + rbErr);
-                    return;
-                }
-            }
-
-            // Set Global_65066 = 1 once to refresh ticker tape
-            WriteGlobalInt(GlobalTickerRefresh, 1);
-
-            // Full post-write verification sweep (39 BAWSAQ + 41 LCN)
-            for (int k = 0; k < bawsaqIndices.Count; k++)
-            {
-                int i = bawsaqIndices[k];
-                RecordSnapshot snap = _preWriteBawsaq[k];
-                float expected = ExpectedA1Price(snap.LocalIndex);
-                string err;
-                if (!VerifySingleBawsaqRecord(i, snap, expected, out err))
-                {
-                    _state = InitState.Error;
-                    WriteLine("ABORT_POST_VERIFY: " + err);
-                    return;
-                }
-            }
-
-            int lcnIdErr;
-            int lcnDeltas;
-            string lcnErr;
-            if (!VerifyLcnAgainstSnapshot(runStartLcn, true, out lcnIdErr, out lcnDeltas, out lcnErr))
+            catch (Exception ex)
             {
                 _state = InitState.Error;
-                WriteLine("ABORT_LCN_VERIFY: idErr=" + lcnIdErr.ToString(CultureInfo.InvariantCulture) +
-                    " quoteDeltas=" + lcnDeltas.ToString(CultureInfo.InvariantCulture) + " err=" + (lcnErr ?? "none"));
+                WriteLine("ABORT_SNAPSHOT(" + trigger + "): " + Sanitize(ex.Message));
+                return;
+            }
+
+            bool anyWriteStarted = false;
+            int writtenCount = 0;
+
+            try
+            {
+                for (int k = 0; k < bawsaqIndices.Count; k++)
+                {
+                    int i = bawsaqIndices[k];
+                    if (_preWriteBawsaq == null || k >= _preWriteBawsaq.Count || _preWriteBawsaq[k].Index != i)
+                    {
+                        string snapMismatch = "Snapshot index mismatch at k=" + k.ToString(CultureInfo.InvariantCulture) +
+                            " i=" + i.ToString(CultureInfo.InvariantCulture);
+                        if (anyWriteStarted)
+                        {
+                            HandlePostWriteFailure(trigger, snapMismatch, writtenCount);
+                        }
+                        else
+                        {
+                            _state = InitState.Error;
+                            WriteLine("ABORT_WRITE(" + trigger + "): " + snapMismatch);
+                        }
+                        return;
+                    }
+
+                    RecordSnapshot snap = _preWriteBawsaq[k];
+
+                    // Guard .f_8 == 1, .f_35, .f_0, .f_4 before writing each record
+                    string idErr;
+                    if (!VerifyBawsaqIdentityMatchesSnapshot(snap, out idErr))
+                    {
+                        if (anyWriteStarted)
+                        {
+                            HandlePostWriteFailure(trigger, "ABORT_WRITE identity error: " + idErr, writtenCount);
+                        }
+                        else
+                        {
+                            _state = InitState.Error;
+                            WriteLine("ABORT_WRITE(" + trigger + "): " + idErr);
+                        }
+                        return;
+                    }
+
+                    float price = ExpectedA1Price(snap.LocalIndex);
+                    if (!IsValidPositivePrice(price))
+                    {
+                        string priceErr = "Invalid computed price at i=" + i.ToString(CultureInfo.InvariantCulture);
+                        if (anyWriteStarted)
+                        {
+                            HandlePostWriteFailure(trigger, priceErr, writtenCount);
+                        }
+                        else
+                        {
+                            _state = InitState.Error;
+                            WriteLine("ABORT_WRITE(" + trigger + "): " + priceErr);
+                        }
+                        return;
+                    }
+
+                    anyWriteStarted = true;
+                    WriteGlobalFloat(FlatField(i, FieldPrice), price);
+                    WriteGlobalFloat(FlatField(i, FieldHigh), price);
+                    WriteGlobalFloat(FlatField(i, FieldLow), price);
+                    WriteGlobalFloat(FlatField(i, FieldChange), 0.0f);
+                    WriteGlobalFloat(FlatField(i, FieldPctChange), 0.0f);
+                    WriteGlobalInt(FlatField(i, FieldHistHead), 0);
+                    WriteGlobalFloat(FlatHistoryItem(i, 0), price);
+                    for (int j = 1; j < HistoryLength; j++)
+                    {
+                        WriteGlobalFloat(FlatHistoryItem(i, j), 0.0f);
+                    }
+                    writtenCount++;
+
+                    // Immediate per-record read-back check: stop & auto-rollback immediately on failure
+                    string rbErr;
+                    if (!VerifySingleBawsaqRecord(i, snap, price, out rbErr))
+                    {
+                        HandlePostWriteFailure(trigger, "ABORT_READBACK: " + rbErr, writtenCount);
+                        return;
+                    }
+                }
+
+                // Set Global_65066 = 1 once to refresh ticker tape
+                WriteGlobalInt(GlobalTickerRefresh, 1);
+
+                // Full post-write verification sweep (39 BAWSAQ + 41 LCN)
+                for (int k = 0; k < bawsaqIndices.Count; k++)
+                {
+                    int i = bawsaqIndices[k];
+                    RecordSnapshot snap = _preWriteBawsaq[k];
+                    float expected = ExpectedA1Price(snap.LocalIndex);
+                    string err;
+                    if (!VerifySingleBawsaqRecord(i, snap, expected, out err))
+                    {
+                        HandlePostWriteFailure(trigger, "ABORT_POST_VERIFY: " + err, writtenCount);
+                        return;
+                    }
+                }
+
+                int lcnIdErr;
+                int lcnDeltas;
+                string lcnErr;
+                if (!VerifyLcnAgainstSnapshot(runStartLcn, true, out lcnIdErr, out lcnDeltas, out lcnErr))
+                {
+                    HandlePostWriteFailure(trigger,
+                        "ABORT_LCN_VERIFY: idErr=" + lcnIdErr.ToString(CultureInfo.InvariantCulture) +
+                        " quoteDeltas=" + lcnDeltas.ToString(CultureInfo.InvariantCulture) +
+                        " err=" + (lcnErr ?? "none"),
+                        writtenCount);
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                if (anyWriteStarted)
+                {
+                    HandlePostWriteFailure(trigger, "Exception during write/verify: " + Sanitize(ex.Message), writtenCount);
+                }
+                else
+                {
+                    _state = InitState.Error;
+                    WriteLine("ABORT_EXCEPTION(" + trigger + "): " + Sanitize(ex.Message));
+                }
                 return;
             }
 
@@ -802,39 +943,107 @@ namespace BawsaqE2aThreadProbe
                 " G65066=" + ReadGlobalInt(GlobalTickerRefresh).ToString(CultureInfo.InvariantCulture));
         }
 
-        private void RollbackToPreWriteSnapshot()
+        private bool RollbackToPreWriteSnapshot(string source)
         {
             if (!_hasPreWriteSnapshot || _preWriteBawsaq == null)
             {
-                WriteLine("ROLLBACK: no pre-write snapshot captured");
-                return;
+                WriteLine("ROLLBACK_ERROR(" + source + "): no pre-write snapshot captured");
+                return false;
             }
 
             int restored = 0;
-            for (int k = 0; k < _preWriteBawsaq.Count; k++)
+            int identityErrors = 0;
+            int readbackOk = 0;
+            int readbackErrors = 0;
+            bool g65066Ok = false;
+            bool[] wasRestored = new bool[_preWriteBawsaq.Count];
+
+            try
             {
-                RecordSnapshot orig = _preWriteBawsaq[k];
-                int i = orig.Index;
-                if (ReadGlobalInt(FlatField(i, FieldExchange)) != 1)
+                for (int k = 0; k < _preWriteBawsaq.Count; k++)
                 {
-                    WriteLine("ROLLBACK_WARN: skipped i=" + i.ToString(CultureInfo.InvariantCulture) + " (.f_8 != 1)");
-                    continue;
+                    RecordSnapshot orig = _preWriteBawsaq[k];
+                    int i = orig.Index;
+                    string idErr;
+                    if (!VerifyBawsaqIdentityMatchesSnapshot(orig, out idErr))
+                    {
+                        identityErrors++;
+                        WriteLine("ROLLBACK_ERROR(" + source + "): skipped record i=" + i.ToString(CultureInfo.InvariantCulture) + " — " + idErr);
+                        continue;
+                    }
+
+                    WriteGlobalFloat(FlatField(i, FieldPrice), orig.Price);
+                    WriteGlobalFloat(FlatField(i, FieldHigh), orig.High);
+                    WriteGlobalFloat(FlatField(i, FieldLow), orig.Low);
+                    WriteGlobalFloat(FlatField(i, FieldChange), orig.Change);
+                    WriteGlobalFloat(FlatField(i, FieldPctChange), orig.PctChange);
+                    WriteGlobalInt(FlatField(i, FieldHistHead), orig.HistHead);
+                    for (int j = 0; j < HistoryLength; j++)
+                    {
+                        WriteGlobalFloat(FlatHistoryItem(i, j), orig.Hist[j]);
+                    }
+                    wasRestored[k] = true;
+                    restored++;
                 }
-                WriteGlobalFloat(FlatField(i, FieldPrice), orig.Price);
-                WriteGlobalFloat(FlatField(i, FieldHigh), orig.High);
-                WriteGlobalFloat(FlatField(i, FieldLow), orig.Low);
-                WriteGlobalFloat(FlatField(i, FieldChange), orig.Change);
-                WriteGlobalFloat(FlatField(i, FieldPctChange), orig.PctChange);
-                WriteGlobalInt(FlatField(i, FieldHistHead), orig.HistHead);
-                for (int j = 0; j < HistoryLength; j++)
+
+                WriteGlobalInt(GlobalTickerRefresh, _preWriteG65066);
+                int g65066ReadBack = ReadGlobalInt(GlobalTickerRefresh);
+                g65066Ok = (g65066ReadBack == _preWriteG65066);
+                if (!g65066Ok)
                 {
-                    WriteGlobalFloat(FlatHistoryItem(i, j), orig.Hist[j]);
+                    WriteLine("ROLLBACK_ERROR(" + source + "): G65066 read-back mismatch expected=" +
+                        _preWriteG65066.ToString(CultureInfo.InvariantCulture) + " got=" +
+                        g65066ReadBack.ToString(CultureInfo.InvariantCulture));
                 }
-                restored++;
+
+                for (int k = 0; k < _preWriteBawsaq.Count; k++)
+                {
+                    if (!wasRestored[k])
+                    {
+                        continue;
+                    }
+                    RecordSnapshot orig = _preWriteBawsaq[k];
+                    string rbErr;
+                    if (VerifyRestoredBawsaqRecord(orig, out rbErr))
+                    {
+                        readbackOk++;
+                    }
+                    else
+                    {
+                        readbackErrors++;
+                        WriteLine("ROLLBACK_READBACK_ERROR(" + source + "): " + rbErr);
+                    }
+                }
             }
-            WriteGlobalInt(GlobalTickerRefresh, _preWriteG65066);
-            _state = InitState.RolledBack;
-            WriteLine("ROLLBACK_DONE: restored=" + restored.ToString(CultureInfo.InvariantCulture) + "/39 BAWSAQ records and G65066=" + _preWriteG65066.ToString(CultureInfo.InvariantCulture));
+            catch (Exception ex)
+            {
+                _state = InitState.Error;
+                WriteLine("ROLLBACK_EXCEPTION(" + source + "): " + Sanitize(ex.Message) +
+                    " — WARNING: PARTIAL_OR_UNVERIFIED_ARRAY_STATE! DO NOT SAVE GAME and restart GTA5_Enhanced.exe!");
+                return false;
+            }
+
+            bool allOk = (identityErrors == 0 && readbackErrors == 0 &&
+                restored == _preWriteBawsaq.Count && readbackOk == _preWriteBawsaq.Count && g65066Ok);
+            if (allOk)
+            {
+                WriteLine("ROLLBACK_DONE(" + source + "): restored=" + restored.ToString(CultureInfo.InvariantCulture) +
+                    "/" + _preWriteBawsaq.Count.ToString(CultureInfo.InvariantCulture) +
+                    " readback_ok=" + readbackOk.ToString(CultureInfo.InvariantCulture) +
+                    "/" + _preWriteBawsaq.Count.ToString(CultureInfo.InvariantCulture) +
+                    " G65066=" + _preWriteG65066.ToString(CultureInfo.InvariantCulture));
+                return true;
+            }
+
+            _state = InitState.Error;
+            WriteLine("ROLLBACK_FAILED(" + source + "): restored=" + restored.ToString(CultureInfo.InvariantCulture) +
+                "/" + _preWriteBawsaq.Count.ToString(CultureInfo.InvariantCulture) +
+                " identity_errors=" + identityErrors.ToString(CultureInfo.InvariantCulture) +
+                " readback_ok=" + readbackOk.ToString(CultureInfo.InvariantCulture) +
+                " readback_errors=" + readbackErrors.ToString(CultureInfo.InvariantCulture) +
+                " g65066_ok=" + g65066Ok.ToString(CultureInfo.InvariantCulture) +
+                " — WARNING: PARTIAL_OR_UNVERIFIED_ARRAY_STATE! DO NOT SAVE GAME and restart GTA5_Enhanced.exe!");
+            return false;
         }
 
         private void OnTick(object sender, EventArgs e)
@@ -904,7 +1113,11 @@ namespace BawsaqE2aThreadProbe
             else if (e.KeyCode == WinForms.Keys.F12)
             {
                 _lastManualUtc = now;
-                RollbackToPreWriteSnapshot();
+                if (RollbackToPreWriteSnapshot("MANUAL_F12"))
+                {
+                    _state = InitState.RolledBack;
+                    WriteLine("STATE_SET: RolledBack (F12)");
+                }
             }
         }
 
