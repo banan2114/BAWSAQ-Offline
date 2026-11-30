@@ -54,6 +54,46 @@ jobs:
           )
           Set-Content -Path tools/bawsaq-e2a-probe/dist/SHA256SUMS.txt -Value $lines -Encoding ascii
 
+      - name: Verify raw scrValue float32 slot writes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -TypeDefinition @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class ScrValueSlotSelfTest
+          {
+              public static void Run()
+              {
+                  int[] patterns = new int[] { 0x41940000, 0x43800000, 0x00000000, unchecked((int)0x80000000), 0x7f7ffffd, 0x7fc00000 };
+                  IntPtr slot = Marshal.AllocHGlobal(8);
+                  try
+                  {
+                      foreach (int expectedBits in patterns)
+                      {
+                          float value = BitConverter.ToSingle(BitConverter.GetBytes(expectedBits), 0);
+                          int bits = BitConverter.ToInt32(BitConverter.GetBytes(value), 0);
+                          Marshal.WriteInt64(slot, (long)(uint)bits);
+                          long raw = Marshal.ReadInt64(slot);
+                          int actualBits = Marshal.ReadInt32(slot);
+                          if (actualBits != expectedBits || (raw >> 32) != 0)
+                              throw new Exception(String.Format("float32 slot mismatch: expected=0x{0:X8} actual=0x{1:X8} raw=0x{2:X16}", expectedBits, actualBits, raw));
+                      }
+                      int[] integers = new int[] { 0, 1, 38, -1 };
+                      foreach (int value in integers)
+                      {
+                          Marshal.WriteInt64(slot, (long)value);
+                          if (Marshal.ReadInt32(slot) != value)
+                              throw new Exception("int32 slot mismatch: " + value);
+                      }
+                  }
+                  finally { Marshal.FreeHGlobal(slot); }
+              }
+          }
+          '@
+          [ScrValueSlotSelfTest]::Run()
+          Write-Host 'SCRVALUE_SLOT_SELFTEST=PASS (6 float32 bit patterns + 4 int32 values)'
+
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
