@@ -369,7 +369,10 @@ namespace BawsaqE2aThreadProbe
                     ulong regionEnd = regionBase + regionSize;
                     if (regionEnd <= cursor) break;
 
-                    bool eligible = mbi.State == MemCommit && mbi.Type != MemImage && IsReadable(mbi.Protect);
+                    // Script VM pages may be backed by MEM_IMAGE as well as private/mapped allocations.
+                    // Scan every committed region that Windows marks readable; the exact paired
+                    // signatures + displacement + original-byte checks remain the safety gate.
+                    bool eligible = mbi.State == MemCommit && IsReadable(mbi.Protect);
                     if (eligible)
                     {
                         result.RegionsScanned++;
