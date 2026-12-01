@@ -6,7 +6,7 @@
 
 - The probe is part of BawsaqE2aThreadProbe.dll and does not patch on load.
 - It does not write appinternet1.ysc, any RPF archive, save data, or repository files.
-- It searches committed readable private/mapped process memory for both full page-local signatures.
+- It searches all committed readable process-memory regions (private, mapped, and image-backed) for both full page-local signatures. Image-backed regions are included because the RAGE script VM may expose loaded code pages through that allocation type.
 - It arms patching only if the scan completes within its 16 GiB scan budget and finds exactly one copy of each signature, with the expected 0xAE3 displacement, same 16 KiB page, and exact original bytes at both patch sites.
 - It refuses to patch or roll back while an appinternet script thread is active. Close the in-game Internet browser first.
 - Each write uses compare-before-write, temporary VirtualProtect, read-back, instruction-cache flush, and protection restoration.
@@ -44,6 +44,10 @@ Both replacements are length-preserving and stack-balanced per b1-graph-patch-ma
 4. Use Ctrl+Shift+F5 and inspect bawsaq-b1-graph-patch-probe.log. Do not press F6 unless it says PREFLIGHT_PASS.
 5. Apply with Ctrl+Shift+F6, then verify with Ctrl+Shift+F7.
 6. To revert while the game is running, close the Internet browser and press Ctrl+Shift+F8. Closing GTA also discards all RAM-only changes.
+
+## Scanner revision after first runtime preflight
+
+The first scan completed over approximately 9.57 GB of private/mapped readable memory but found neither signature. The initial scanner had explicitly excluded `MEM_IMAGE`; the next revision removes that exclusion while retaining the readable-protection filter, 16 GiB scan budget, exact signature pair displacement, same-page check, and original-byte checks. This is a read-only search change; it does not broaden or arm patch writes.
 
 ## Limitation
 
