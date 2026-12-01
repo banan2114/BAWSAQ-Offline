@@ -170,6 +170,7 @@ namespace BawsaqE2aThreadProbe
             lock (_sync)
             {
                 if (_scanRunning) { WriteLine("SCAN ignored: previous scan is still running"); return; }
+                if (_applied) { WriteLine("SCAN_REFUSED: patches are active; verify or roll back before scanning again"); return; }
                 _scanRunning = true;
                 _scanComplete = false;
                 _scanSafe = false;
@@ -543,6 +544,12 @@ namespace BawsaqE2aThreadProbe
             if (!WriteProtected(site1, OriginalSite1, PatchSite1, out error))
             {
                 WriteLine("APPLY_FAIL_SITE1: " + error);
+                try
+                {
+                    if (Equal(ReadBytes(site1, PatchSite1.Length), PatchSite1))
+                        lock (_sync) _applied = true;
+                }
+                catch (Exception) { }
                 return;
             }
 
@@ -553,7 +560,18 @@ namespace BawsaqE2aThreadProbe
                 if (WriteProtected(site1, PatchSite1, OriginalSite1, out rollbackError))
                     WriteLine("AUTO_ROLLBACK_SITE1: restored after site2 failure");
                 else
+                {
+                    lock (_sync)
+                    {
+                        try
+                        {
+                            _applied = Equal(ReadBytes(site1, PatchSite1.Length), PatchSite1) ||
+                                       Equal(ReadBytes(site2, PatchSite2.Length), PatchSite2);
+                        }
+                        catch (Exception) { _applied = true; }
+                    }
                     WriteLine("CRITICAL_PARTIAL_PATCH: site1 rollback failed: " + rollbackError);
+                }
                 return;
             }
 
@@ -616,16 +634,40 @@ namespace BawsaqE2aThreadProbe
                 return;
             }
 
+            byte[] current1;
+            byte[] current2;
+            try
+            {
+                current1 = ReadBytes(site1, PatchSite1.Length);
+                current2 = ReadBytes(site2, PatchSite2.Length);
+            }
+            catch (Exception ex)
+            {
+                WriteLine("ROLLBACK_REFUSED: cannot read patch sites: " + ex.Message);
+                return;
+            }
+
+            bool site1Original = Equal(current1, OriginalSite1);
+            bool site1Patched = Equal(current1, PatchSite1);
+            bool site2Original = Equal(current2, OriginalSite2);
+            bool site2Patched = Equal(current2, PatchSite2);
+            if ((!site1Original && !site1Patched) || (!site2Original && !site2Patched))
+            {
+                WriteLine("ROLLBACK_REFUSED: at least one site contains unexpected bytes; no memory was changed");
+                WriteLine("  current_site1=" + Bytes(current1) + " current_site2=" + Bytes(current2));
+                return;
+            }
+
             string error;
-            if (!WriteProtected(site2, PatchSite2, OriginalSite2, out error))
+            if (site2Patched && !WriteProtected(site2, PatchSite2, OriginalSite2, out error))
             {
                 WriteLine("ROLLBACK_FAIL_SITE2: " + error);
                 return;
             }
-            if (!WriteProtected(site1, PatchSite1, OriginalSite1, out error))
+            if (site1Patched && !WriteProtected(site1, PatchSite1, OriginalSite1, out error))
             {
                 WriteLine("ROLLBACK_FAIL_SITE1: " + error);
-                WriteLine("CRITICAL_PARTIAL_ROLLBACK: site2 is original; site1 remains patched or unknown");
+                WriteLine("PARTIAL_ROLLBACK: site2 may already be original; repeat Ctrl+Shift+F8 to retry safely");
                 return;
             }
             lock (_sync) _applied = false;
