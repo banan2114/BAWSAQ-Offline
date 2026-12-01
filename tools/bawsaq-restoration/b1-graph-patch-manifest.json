@@ -1,0 +1,159 @@
+{
+  "manifest_version": 1,
+  "experiment": "E2d-B1",
+  "variant": "B1",
+  "description": "Stack-balanced 16-point local graph routing in appinternet1::func_9487 and appinternet1::func_9491 for GTA V Enhanced 2.0.1158.16 (routes BAWSAQ .f_8 == 1 through local .f_14[0..15] path without touching LCN, C1, or disk YSCs).",
+  "target_game": {
+    "title": "Grand Theft Auto V Enhanced",
+    "version": "2.0.1158.16",
+    "process_name": "GTA5_Enhanced.exe",
+    "scrdbg_target_build": "1158.16-1.73",
+    "requires_battleye_disabled": true
+  },
+  "source_ysc": {
+    "path": "game-scripts/appinternet1.ysc",
+    "sha256": "dc24bf0851d41981148e9b37f425536512074c70a47b7d6475e4c31f9ee2d473",
+    "file_size": 1379054,
+    "rsc_version": 12,
+    "sys_size": 3440640,
+    "script_name": "appInternet",
+    "name_hash": "0x6a172273",
+    "name_hash_u32": 1780032115,
+    "globals_signature": "0xa2be51ac",
+    "globals_signature_u32": 2730381740,
+    "code_size": 3242324,
+    "code_page_size": 16384,
+    "code_page_count": 198,
+    "native_count": 1315,
+    "opcode_table": "v2"
+  },
+  "expected_page": {
+    "page_index": 191,
+    "page_size": 16384,
+    "page_base_pc": "0x2FC000",
+    "code_blocks_base_sys_offset": "0x346160",
+    "page_ptr_entry_sys_offset": "0x346758",
+    "page_sys_offset": "0x304000"
+  },
+  "target_functions": [
+    {
+      "index": 9487,
+      "role": "Stock View detail & graph dispatcher",
+      "enter_pc": "0x2FE362",
+      "leave_pc": "0x2FE7FD",
+      "pcount": 2,
+      "vcount": 6,
+      "rcount": 0,
+      "insn_count": 417,
+      "basic_block_count_original": 25,
+      "basic_block_count_patched": 24,
+      "expected_unreachable_blocks_patched": [
+        {
+          "start_pc": "0x2FE382",
+          "end_pc": "0x2FE389",
+          "reason": "Bypassed CALL func_9490 fallback branch"
+        }
+      ]
+    },
+    {
+      "index": 9491,
+      "role": "16-point local ring buffer (.f_14[0..15]) Scaleform graph sender",
+      "enter_pc": "0x2FEE4A",
+      "leave_pc": "0x2FEF98",
+      "pcount": 4,
+      "vcount": 10,
+      "rcount": 0,
+      "insn_count": 123,
+      "basic_block_count_original": 24,
+      "basic_block_count_patched": 24,
+      "expected_unreachable_blocks_patched": [
+        {
+          "start_pc": "0x2FEE5B",
+          "end_pc": "0x2FEE67",
+          "reason": "Bypassed CALL func_9490 + LEAVE early-return block when JZ at 0x2FEE58 is unconditionally taken"
+        }
+      ]
+    }
+  ],
+  "signatures": [
+    {
+      "id": "b1_sig_func9487",
+      "func_index": 9487,
+      "start_pc": "0x2FE367",
+      "end_pc": "0x2FE38D",
+      "length": 38,
+      "hex": "38015223e03424410871570e00380038012625265d4aee2f550b00380038012625265db7ec2f",
+      "spaced_hex": "38 01 52 23 E0 34 24 41 08 71 57 0E 00 38 00 38 01 26 25 26 5D 4A EE 2F 55 0B 00 38 00 38 01 26 25 26 5D B7 EC 2F",
+      "expected_occurrences": 1
+    },
+    {
+      "id": "b1_sig_func9491",
+      "func_index": 9491,
+      "start_pc": "0x2FEE4A",
+      "end_pc": "0x2FEE6A",
+      "length": 32,
+      "hex": "2d040a000038015223e034244108560f0038003801380238035db7ec2f2e0400",
+      "spaced_hex": "2D 04 0A 00 00 38 01 52 23 E0 34 24 41 08 56 0F 00 38 00 38 01 38 02 38 03 5D B7 EC 2F 2E 04 00",
+      "expected_occurrences": 1
+    }
+  ],
+  "patches": [
+    {
+      "id": "b1_site_1_func9487_stock_view_dispatch",
+      "func_index": 9487,
+      "pc": "0x2FE371",
+      "page_index": 191,
+      "in_page_offset": "0x2371",
+      "sys_offset": "0x306371",
+      "length": 3,
+      "original_hex": "570e00",
+      "original_spaced": "57 0E 00",
+      "original_op": "IEQ_JZ",
+      "original_desc": "IEQ_JZ -> 0x2FE382 (if Global_57379[stockIdx].f_8 != 0 jump to func_9490)",
+      "patched_hex": "2b2b00",
+      "patched_spaced": "2B 2B 00",
+      "patched_ops": ["DROP", "DROP", "NOP"],
+      "stack_delta_original": -2,
+      "stack_delta_patched": -2,
+      "prev_insn": {
+        "pc": "0x2FE370",
+        "length": 1,
+        "op": "PUSH_CONST_0"
+      },
+      "next_insn": {
+        "pc": "0x2FE374",
+        "length": 2,
+        "op": "LOCAL_U8_LOAD"
+      }
+    },
+    {
+      "id": "b1_site_2_func9491_local_graph_guard",
+      "func_index": 9491,
+      "pc": "0x2FEE56",
+      "page_index": 191,
+      "in_page_offset": "0x2E56",
+      "sys_offset": "0x306E56",
+      "length": 2,
+      "original_hex": "4108",
+      "original_spaced": "41 08",
+      "original_op": "IOFFSET_U8_LOAD",
+      "original_desc": "IOFFSET_U8_LOAD 08 (loads Global_57379[stockIdx].f_8 before JZ -> 0x2FEE6A)",
+      "patched_hex": "2b71",
+      "patched_spaced": "2B 71",
+      "patched_ops": ["DROP", "PUSH_CONST_0"],
+      "stack_delta_original": 0,
+      "stack_delta_patched": 0,
+      "prev_insn": {
+        "pc": "0x2FEE54",
+        "length": 2,
+        "op": "ARRAY_U8"
+      },
+      "next_insn": {
+        "pc": "0x2FEE58",
+        "length": 3,
+        "op": "JZ"
+      },
+      "forced_branch_pc": "0x2FEE58"
+    }
+  ]
+}
