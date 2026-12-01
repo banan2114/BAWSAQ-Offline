@@ -1,0 +1,71 @@
+name: core-tests
+
+on:
+  push:
+    paths:
+      - 'BawsaqOffline.Core.csproj'
+      - 'BAWSAQ Offline.sln'
+      - 'Catalog/**'
+      - 'Engine/**'
+      - 'Events/**'
+      - 'Models/**'
+      - 'Persistence/**'
+      - 'Time/**'
+      - 'Trading/**'
+      - 'BawsaqOffline.Core.Tests/**'
+      - 'BawsaqOffline.GTA/**'
+      - '.github/workflows/core-tests.yml'
+  pull_request:
+    paths:
+      - 'BawsaqOffline.Core.csproj'
+      - 'BAWSAQ Offline.sln'
+      - 'BawsaqOffline.Core.Tests/**'
+      - 'BawsaqOffline.GTA/**'
+      - '.github/workflows/core-tests.yml'
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup MSBuild and NuGet
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Setup NuGet
+        uses: nuget/setup-nuget@v2
+
+      - name: Restore NuGet packages for solution
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          nuget restore "BAWSAQ Offline.sln"
+          dotnet restore "BawsaqOffline.Core.Tests/BawsaqOffline.Core.Tests.csproj"
+
+      - name: Download SHVDNE v1.1.0.6 reference assembly for Release|x64 solution build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $url = 'https://github.com/Chiheb-Bacha/ScriptHookVDotNetEnhanced/releases/download/v1.1.0.6/ScriptHookVDotNetEnhanced-v1.1.0.6.zip'
+          Invoke-WebRequest -Uri $url -OutFile shvdne.zip
+          Expand-Archive -Path shvdne.zip -DestinationPath shvdne -Force
+          $dll = Get-ChildItem -Path shvdne -Recurse -Filter 'ScriptHookVDotNet3.dll' | Select-Object -First 1
+          if (-not $dll) { throw 'ScriptHookVDotNet3.dll not found in SHVDNE v1.1.0.6 zip' }
+          New-Item -ItemType Directory -Force -Path .ci-ref | Out-Null
+          Copy-Item $dll.FullName .ci-ref/ScriptHookVDotNet3.dll -Force
+
+      - name: Build full solution in Release|x64
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $refPath = (Resolve-Path '.ci-ref/ScriptHookVDotNet3.dll').Path
+          msbuild "BAWSAQ Offline.sln" /p:Configuration=Release /p:Platform=x64 /p:ScriptHookVDotNet3Path="$refPath" /m /v:minimal
+
+      - name: Run BawsaqOffline.Core.Tests (Release|x64)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet test "BawsaqOffline.Core.Tests/BawsaqOffline.Core.Tests.csproj" -c Release -p:Platform=x64 --no-restore --verbosity normal

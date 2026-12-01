@@ -1,8 +1,9 @@
 # BAWSAQ Offline
 
-Offline stock-market simulation for GTA V. The solution is split into two projects:
+Offline stock-market simulation for GTA V. The solution is split into three projects:
 
 - **BawsaqOffline.Core** — market logic, trading, persistence and related models. It does not depend on GTA or ScriptHookVDotNet.
+- **BawsaqOffline.Core.Tests** — MSTest unit tests for `BawsaqOffline.Core` (`.NET Framework 4.8`, independent of GTA V and ScriptHookVDotNet).
 - **BawsaqOffline.GTA** — GTA V integration and in-game script. It references the Core project and ScriptHookVDotNet3.
 
 ## Requirements
@@ -41,7 +42,27 @@ The GTA project imports `Local.props` when it exists and uses `$(ScriptHookVDotN
 3. Restore any required NuGet packages if Visual Studio prompts you.
 4. Build or rebuild the solution.
 
-The solution should build both `BawsaqOffline.Core` and `BawsaqOffline.GTA`. The GTA project's output is written under `BawsaqOffline.GTA\bin\x64\Release\` for the Release|x64 configuration.
+The solution should build `BawsaqOffline.Core`, `BawsaqOffline.Core.Tests`, and `BawsaqOffline.GTA`. The GTA project's output is written under `BawsaqOffline.GTA\bin\x64\Release\` for the Release|x64 configuration.
+
+## Running Core Tests
+
+`BawsaqOffline.Core.Tests` runs without GTA V or ScriptHookVDotNet3.
+
+### Visual Studio Test Explorer
+
+1. Open `BAWSAQ Offline.sln` in Visual Studio 2022.
+2. Restore NuGet packages (`Build` → `Restore NuGet Packages` or right-click solution → `Restore NuGet Packages`).
+3. Set the solution configuration/platform (for example, `Release` | `x64` or `Debug` | `x64`).
+4. Open `Test` → `Test Explorer` (`Ctrl+E, T`).
+5. Click **Run All Tests in View** (`Ctrl+R, A`).
+
+### Command Line
+
+From the repository root in a Windows Developer Command Prompt or PowerShell (after `nuget restore "BAWSAQ Offline.sln"`):
+
+```powershell
+dotnet test BawsaqOffline.Core.Tests\BawsaqOffline.Core.Tests.csproj -c Release -p:Platform=x64
+```
 
 ## Notes
 

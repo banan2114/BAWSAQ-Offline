@@ -24,11 +24,15 @@ This document records the current implementation and the recommended order of wo
 
 ## Findings and risks
 
-### P1 — No automated Core tests
+### P1 — No automated Core tests (addressed by `BawsaqOffline.Core.Tests`)
 
-There is no test project in the solution. Market-clock conversion, deterministic market updates, trading invariants, event lifetimes, and save/load round trips currently have no repeatable automated coverage.
+The solution now includes `BawsaqOffline.Core.Tests` (MSTest on `.NET Framework 4.8`, independent of GTA V and ScriptHookVDotNet) covering `MarketClock`, `Portfolio`, `MarketEngine`, `SaveManager`, and `MarketEventFactory`.
 
-**Next action:** add a test project for Core before changing market behavior. Keep tests independent of ScriptHookVDotNet and GTA.
+### Discovered Core behavior bugs (preserved without altering market behavior)
+
+1. **`MarketEventFactory` vs `MarketEngine.StartEvent` 100x unit mismatch on `PriceImpactPercent`:** `MarketEvent.PriceImpactPercent` is documented as a percentage (`-12` = `-12%`) and `MarketEngine.StartEvent` computes `1 + marketEvent.PriceImpactPercent / 100m`, whereas `MarketEventFactory` passes fractional values (`0.20m`, `-0.25m`, `-0.40m`, etc.) instead of `20m`, `-25m`, `-40m`. Consequently, calling `StartEvent` with a Lester preset currently applies only `1/100` of the intended shock (`+0.20%` instead of `+20%`, `-0.40%` instead of `-40%`).
+2. **`MarketEngine.StartEvent` uses wall-clock `DateTime.Now` and overwrites `MarketClock`:** Unlike `Tick(DateTime)` and `ProcessElapsedTime(DateTime)`, `StartEvent` hard-codes `DateTime.Now` for `StartedAt`, `RecordPrice`, and `clock.Synchronize(now)`, which prevents deterministic timestamp injection during event simulation.
+3. **`SaveManager.Load` does not recover from `.bak` on corrupt JSON:** `SaveManager.Save` maintains `.bak` via `File.Replace`, but `Load` throws `JsonException` on malformed JSON rather than falling back to `.bak`.
 
 ### P1 — Lester event presets are not wired to GTA mission events
 

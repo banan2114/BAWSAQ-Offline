@@ -1,4 +1,4 @@
-﻿
+
 Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.12.35728.132
@@ -6,6 +6,8 @@ MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BawsaqOffline.Core", "BawsaqOffline.Core.csproj", "{335430B0-C147-4FBD-AA9E-FEDE9CD224CA}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BawsaqOffline.GTA", "BawsaqOffline.GTA\BawsaqOffline.GTA.csproj", "{9254A7C3-4645-478A-A81B-DDDBBA8FF272}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BawsaqOffline.Core.Tests", "BawsaqOffline.Core.Tests\BawsaqOffline.Core.Tests.csproj", "{A8F3D21E-9C4B-4F12-B1B5-8C6A3E7D2014}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -31,6 +33,14 @@ Global
 		{9254A7C3-4645-478A-A81B-DDDBBA8FF272}.Release|Any CPU.Build.0 = Release|Any CPU
 		{9254A7C3-4645-478A-A81B-DDDBBA8FF272}.Release|x64.ActiveCfg = Release|x64
 		{9254A7C3-4645-478A-A81B-DDDBBA8FF272}.Release|x64.Build.0 = Release|x64
+		{A8F3D21E-9C4B-4F12-B1B5-8C6A3E7D2014}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A8F3D21E-9C4B-4F12-B1B5-8C6A3E7D2014}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A8F3D21E-9C4B-4F12-B1B5-8C6A3E7D2014}.Debug|x64.ActiveCfg = Debug|x64
+		{A8F3D21E-9C4B-4F12-B1B5-8C6A3E7D2014}.Debug|x64.Build.0 = Debug|x64
+		{A8F3D21E-9C4B-4F12-B1B5-8C6A3E7D2014}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A8F3D21E-9C4B-4F12-B1B5-8C6A3E7D2014}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A8F3D21E-9C4B-4F12-B1B5-8C6A3E7D2014}.Release|x64.ActiveCfg = Release|x64
+		{A8F3D21E-9C4B-4F12-B1B5-8C6A3E7D2014}.Release|x64.Build.0 = Release|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
